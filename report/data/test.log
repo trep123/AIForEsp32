@@ -1,3 +1,0 @@
-printf '235958\n246060\n' >&3
-sleep 3
-TZ=Asia/Shanghai date +%H%M%S >&3
