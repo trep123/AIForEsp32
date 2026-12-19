@@ -193,7 +193,7 @@ U1 GPIO输出为3.3V逻辑。低压侧逻辑高约3.3V，高压侧逻辑高约5V
 
 职责：电源分配、驱动初始化、任务调度、错误管理、串口日志、可选Wi-Fi/BLE。默认不启用网络，以排除干扰；联网扩展不得修改本版引脚。GPIO0/1已用于I²C，不得再开启映射到这两个脚的UART1；IO04/05虽然丝印为SDA/SCL，已被TM1638占用，不得调用无参数`Wire.begin()`而让默认I²C占用它们。
 
-环境配置：使用 Arduino IDE、Arduino CLI 或 PlatformIO 中与实际 ESP32-C3 板型匹配的目标。优先识别板型、USB路径、Flash容量及已安装工具链。合宙常见4MB版本使用DIO Flash模式，具体参数须核对实物。简约款原生USB按实际设置USB CDC；经典款USB转串口按实际驱动和串口识别。不要假设端口固定为COM3或/dev/ttyUSB0。
+环境配置：本项目必须使用 Arduino IDE 或 Arduino CLI 编译和烧录，目标须与实际 ESP32-C3 板型匹配。优先识别板型、USB路径、Flash容量及已安装工具链。合宙常见4MB版本使用DIO Flash模式，具体参数须核对实物。简约款原生USB按实际设置USB CDC；经典款USB转串口按实际驱动和串口识别。不要假设端口固定为COM3或/dev/ttyUSB0。
 
 
 #### 5.1.1 主控型号、硬件资源与实际板型
@@ -290,15 +290,7 @@ TM1638 时钟实验中，程序未配置 GPIO12/13 时，现场观察到 D4、D5
 
 - 每次实验都要在启动早期将两脚配置为推挽输出，初值为低。普通实验中持续保持低电平，禁止用作状态灯、心跳或库反馈灯，避免后续初始化将其改为输入或启用上拉。
 - 只有用户明确指定做 D4、D5 中一盏或两盏灯的 LED 实验时，才允许按实验要求驱动指定的灯。仅指定 D4 时，D5 保持熄灭，反之亦然。实验结束或中止时恢复两脚低电平。TM1638 模块的 LED 实验不触发此例外。
-- MicroPython 必须保留 [boot.py](boot.py)。擦除或更换固件后重新部署，单独复制 main.py 会漏掉熄灯配置。当前实现如下。
-
-```python
-from machine import Pin
-d4 = Pin(12, Pin.OUT | Pin.IN, pull=None, value=0)
-d5 = Pin(13, Pin.OUT | Pin.IN, pull=None, value=0)
-```
-
-- Arduino 和 ESP-IDF 实验须在 setup() 或 app_main() 开头完成等效配置，早于串口等待和外设初始化。更换板卡或固件时重新核对 Flash 接法及模式。
+- 所有 Arduino 草图都须在 setup() 开头初始化两灯（见下方示例），早于串口等待和外设初始化。更换板卡或固件时重新核对 Flash 接法及模式。
 - 上电或复位至程序接管 GPIO 之前，软件无法保证完全无光。若此时短闪，单独记录时段并评估硬件方案，不得直接判定全程常灭。
 
 手动进入下载模式（仅在自动下载失败且实际板型确认后）：保持模块接线不变、先确认无短路，按住板载 BOOT，短按并释放 RST，再释放 BOOT；确认设备枚举/下载日志后烧录。结束后松开 BOOT，按 RST 重新进入正常启动，必要时重新识别端口。不要将 GPIO0、GPIO2 或 GPIO8 盲目接地进行下载。
@@ -308,7 +300,7 @@ d5 = Pin(13, Pin.OUT | Pin.IN, pull=None, value=0)
 | 检查对象 | 识别方法 | 配置原则 |
 |---|---|---|
 | 开发板 USB 版本 | 观察正面是否有 CH343 等桥接芯片，结合 USB VID/PID、设备管理器或 `lsusb` | 经典款按板载桥接器驱动与 UART0 下载；简约款按原生 USB Serial/JTAG 下载 |
-| Arduino 目标 | `arduino-cli board list`、`board listall esp32`、`board details`，或查看 PlatformIO 已有板定义 | 使用确切 FQBN/board；若无该板专用项，可评估 `ESP32C3 Dev Module`，不能直接认定其默认参数正确 |
+| Arduino 目标 | `arduino-cli board list`、`board listall esp32`、`board details` | 使用确切 FQBN/board；若无该板专用项，可评估 `ESP32C3 Dev Module`，不能直接认定其默认参数正确 |
 | USB CDC | 核验构建选项和端口类型 | 原生 USB 日志可启用 USB CDC On Boot；经典款用 UART0 日志时通常不启用该选项，具体以实际板与核心版本验证 |
 | Flash | 下载工具读取 chip/flash 信息，检查板厂 DIO 说明 | 常见外置4MB DIO 仅为候选；分区、模式、频率与真实硬件一致 |
 | 串口 | Windows COM号、Linux `/dev/ttyACM*` 或 `/dev/ttyUSB*` 等；实际以枚举为准 | 下载及日志端口可能在复位后变化；不要硬编码 COM3 |
@@ -565,16 +557,14 @@ constraints:
 
 以上为建议依赖而非已安装清单。禁止凭空指定“已验证”版本。Agent应实际查询库管理器、编译测试并把成功版本记录到依赖锁定文件/构建说明。不要混用IRremote旧版2.x API与4.x API。
 
-### 6.3 推荐工程结构（PlatformIO形式，Arduino IDE可做等价组织）
+### 6.3 Arduino 草图推荐结构
 
 ```text
 ESP32C3-Integrated/
-  platformio.ini           # 实际板型、构建参数及依赖版本
-  include/
+  ESP32C3-Integrated.ino  # setup()、loop()、初始化与调度
+  src/
     board_config.h        # 唯一GPIO与周期来源
     app_types.h           # 状态、事件、单位及有效性
-  src/
-    main.cpp              # 初始化、调度与错误处理
     drivers/
       env_driver.cpp      # 单一I2C所有者，AHT/BMP识别、采集
       tm1638_driver.cpp   # 单一TM事务所有者，显示、键、LED
@@ -731,7 +721,7 @@ arduino-cli upload --fqbn "$FQBN" -p "$PORT" "$SKETCH_DIR"
 arduino-cli monitor -p "$PORT" --config baudrate=115200
 ```
 
-PowerShell环境使用其变量语法，或直接传入实际字符串。若使用PlatformIO，则先确认`pio device list`及项目中实际environment，再执行`pio run`、上传目标和串口监视。上传前关闭占用同一端口的串口监视器。记录编译、上传及重连日志；成功编译不等于硬件通过。串口不可访问、缺少物理设备或无法操作用户端时，交付可编译候选程序及明确的待现场验证项目，不捏造实测数据。
+PowerShell环境使用其变量语法，或直接传入实际字符串。上传前关闭占用同一端口的串口监视器。记录编译、上传及重连日志；成功编译不等于硬件通过。串口不可访问、缺少物理设备或无法操作用户端时，交付可编译候选程序及明确的待现场验证项目，不捏造实测数据。
 
 ## 9. 系统级验收标准
 
